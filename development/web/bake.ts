@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import bake from '../models/pilot';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+(globalThis as any).FileReader=class {result:any;onloadend:any;onerror:any;readAsArrayBuffer(blob:Blob){blob.arrayBuffer().then(b=>{this.result=b;this.onloadend?.()}).catch(this.onerror)} readAsDataURL(blob:Blob){blob.arrayBuffer().then(b=>{this.result='data:'+blob.type+';base64,'+Buffer.from(b).toString('base64');this.onloadend?.()}).catch(this.onerror)}};
+const {root,animations}=await bake();
+root.updateMatrixWorld(true);
+console.log('exporting',animations.length);
+const data=await new GLTFExporter().parseAsync(root,{binary:true,animations,onlyVisible:false});
+fs.writeFileSync('dist/pilot.glb',Buffer.from(data as ArrayBuffer));
+console.log('saved',fs.statSync('dist/pilot.glb').size);
