@@ -27,3 +27,13 @@ for(const path of ['dist/pilot-ultra.glb','dist/pilot-lite.glb','dist/pilot.glb'
  if(changed<20||peak<.01)throw Error('Mesh not visibly affected: '+path);
  console.log(path,changed,'affected vertices',Math.round(peak*1000),'mm peak');
 }
+for(const preset of bustPresets.slice(1))for(const extreme of [0,1]){
+ const params={...bustDefaults};for(const k of Object.keys(bustRanges) as BustKey[])params[k]=bustRanges[k][extreme]/100;
+ const w=makeBustDisplacement(params,preset.id)!;let min=1,maxSlope=0;
+ for(let x=-.155;x<=.155;x+=.004)for(let y=1.135;y<=1.405;y+=.004)for(const z of [.035,.055,.08,.12]){
+  const h=.001,gx=(w(x+h,y,z)-w(x-h,y,z))/(2*h),gy=(w(x,y+h,z)-w(x,y-h,z))/(2*h),gz=(w(x,y,z+h)-w(x,y,z-h))/(2*h);
+  min=Math.min(min,1+gz);maxSlope=Math.max(maxSlope,Math.hypot(gx,gy));
+ }
+ if(min<.45||maxSlope>1.2)throw Error('Unsafe extreme '+preset.id+' '+min+' '+maxSlope);
+}
+console.log('All preset extreme settings: finite, bounded derivatives');
