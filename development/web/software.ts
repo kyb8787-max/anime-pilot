@@ -41,7 +41,7 @@ export class SoftwareRenderer {
  const tint=sceneName==='sunset'?[1,.89,.95]:sceneName==='day'?[1,1,1]:[.93,.96,1.03];
  const cam=camera.position, ahead=face.uniforms.uAhead.value,mid=face.uniforms.uMiddle.value,side=face.uniforms.uSide.value;const forward=ahead.lengthSq(),grown=Math.sqrt(forward);const ve=vm.elements,paint=[0,0,0];
  for(const d of this.meshes){
- const mesh=d.mesh,sk=mesh.skeleton;tail.multiplyMatrices(mesh.matrixWorld,mesh.bindMatrixInverse);
+ const mesh=d.mesh;if(!mesh.visible)continue;const sk=mesh.skeleton;tail.multiplyMatrices(mesh.matrixWorld,mesh.bindMatrixInverse);
  for(let j=0;j<sk.bones.length;j++){m.copy(tail).multiply(sk.bones[j].matrixWorld).multiply(sk.boneInverses[j]).multiply(mesh.bindMatrix);d.world.set(m.elements,j*16)}
  const {p,n,uv,col,weights,joints,xyq,rgb,world,kind}=d;const lighting=d.light;
  for(let i=0,j=0,k=0;i<p.length;i+=3,j+=4,k+=2){

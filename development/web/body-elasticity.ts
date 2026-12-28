@@ -57,6 +57,14 @@ export class BodyElasticity {
    this.patches.push({cloth:o.name==='Coat',attribute,index:Uint32Array.from(indices),weight:Float32Array.from(weights),area:Uint8Array.from(areas),base:Float32Array.from(base),first:indices[0],last:indices[indices.length-1]+3,fullUpdate:false});
   });
  }
+ /** A brief, local load from a pointer contact. The same damped oscillator
+  * as walking receives the impulse, and the clothing follows afterward. */
+ touch(point:T.Vector3,direction:T.Vector3,strength=1){
+  for(const a of this.anchors){const center=a.local.clone().applyMatrix4(a.bone.matrixWorld),w=Math.max(0,1-center.distanceTo(point)/.22),scale=a.hip?this.settings.hips:this.settings.chest;
+   if(w<=0||scale<=0)continue;const impulse=direction.clone().multiplyScalar(.42*w*w*scale*strength);
+   a.speed.add(impulse).clampLength(0,.85);this.needsApply=true;
+  }
+ }
  setSettings(next:Partial<ElasticSettings>){Object.assign(this.settings,next);this.needsApply=true}
  /** Fitting overwrites the rest positions in-place. Capture that new shape once,
   * and clear the spring history so editing never generates a false impulse. */

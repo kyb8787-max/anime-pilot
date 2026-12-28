@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111520"><title>PILOT — 캐릭터 인터랙션 랩</title><meta name="description" content="코드로 만들어진 3D 파일럿과 교감하고 움직임을 탐험하세요."><link rel="stylesheet" href="style.css?v=5"></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111520"><title>PILOT — 캐릭터 인터랙션 랩</title><meta name="description" content="코드로 만들어진 3D 파일럿과 교감하고 움직임을 탐험하세요."><link rel="stylesheet" href="style.css?v=6"></head>
 <body>
 <header class="topbar"><div class="brand"><span class="brandmark"><i></i><i></i><i></i></span><div>PILOT<span class="brand-sub"> INTERACTION LAB</span></div></div><div class="top-right"><span class="connection"><i></i><span id="engineStatus">캐릭터 준비 중</span></span><button class="icon-button" id="soundToggle" aria-pressed="false" aria-label="음성 읽기 전환" title="음성 읽기 전환"><span id="soundIcon">♩</span><span class="btn-text">음성 OFF</span></button></div></header>
 <main class="workspace">
@@ -8,7 +8,7 @@
   <div class="stage-glow"></div><div class="stage-grid"></div>
   <div id="viewport"></div>
   <div class="stage-header"><div><h1>파일럿<span>.</span></h1></div><button id="resetView" class="view-reset" title="시점 초기화">⟲ <span>초기화</span></button></div>
-  <div class="stage-footer"><div class="view-controls" role="group" aria-label="카메라 시점"><button class="selected" data-view="full">전신</button><button data-view="bust">상반신</button><button data-view="face">얼굴</button><button id="orbitToggle">자동 회전</button></div><div class="drag-tip">드래그하여 회전 · 휠 / 핀치로 확대</div></div>
+  <div class="stage-footer"><div class="view-controls" role="group" aria-label="카메라 시점"><button class="selected" data-view="full">전신</button><button data-view="bust">상반신</button><button data-view="face">얼굴</button><button id="orbitToggle">자동 회전</button><button id="poseToggle" aria-pressed="false">자세 편집</button><button id="poseReset" hidden>자세 초기화</button></div><div class="drag-tip" id="dragTip">캐릭터 터치 · 드래그 회전 · 핀치 확대</div></div>
   <div class="stage-indicator"><label class="quality-control"><select id="qualitySelect" aria-label="렌더링 품질"><option value="auto">자동 화질</option><option value="ultra">초경량</option><option value="lite">균형</option><option value="high">고화질</option></select></label><span class="tiny-dot"></span><span id="motionState">대기</span></div>
   <div id="loading" class="loading"><div class="loader"></div><strong>파일럿을 깨우는 중</strong><p id="loadProgress">3D 모델 불러오는 중...</p></div>
   <div id="speechBubble" class="speech-bubble" hidden></div>
@@ -29,6 +29,7 @@
  <div class="tuning"><label for="wind">바람 <span id="windValue">0%</span></label><input id="wind" type="range" min="0" max="100" value="0"><label for="rate">속도 <span id="rateValue">1.0×</span></label><input id="rate" type="range" min="25" max="150" value="100"></div>
 <details class="elastic-panel" open><summary>탄성 움직임</summary><div class="elastic-controls"><label for="chestBounce">가슴 움직임 <span id="chestBounceValue">100%</span></label><input type="range" id="chestBounce" min="0" max="160" step="5" value="100" aria-label="가슴 움직임"><label for="hipBounce">엉덩이 움직임 <span id="hipBounceValue">100%</span></label><input type="range" id="hipBounce" min="0" max="160" step="5" value="100" aria-label="엉덩이 움직임"><label for="elasticFirmness">탄력 <span id="elasticFirmnessValue">60%</span></label><input type="range" id="elasticFirmness" min="0" max="100" step="5" value="60" aria-label="탄력"><label for="elasticDamping">잔진동 감쇠 <span id="elasticDampingValue">37%</span></label><input type="range" id="elasticDamping" min="0" max="100" step="1" value="37" aria-label="잔진동 감쇠"><label for="clothFollow">의상 연동 <span id="clothFollowValue">100%</span></label><input type="range" id="clothFollow" min="0" max="160" step="5" value="100" aria-label="의상 연동"></div></details>
 </div>
+<details class="control-panel outfit-panel"><summary>의상 변경</summary><div class="outfit-controls"><label for="outfitPreset">스타일</label><select id="outfitPreset"><option value="original">원래 의상</option><option value="navy">네이비</option><option value="olive">올리브</option><option value="ivory">아이보리</option><option value="black">블랙</option><option value="custom">직접 선택</option></select><label for="coatToggle">코트 착용</label><input type="checkbox" id="coatToggle" checked><label for="topColor">상의 색상</label><input type="color" id="topColor" value="#3e424e"><label for="pantsColor">하의 색상</label><input type="color" id="pantsColor" value="#454c60"><label for="coatColor">코트 색상</label><input type="color" id="coatColor" value="#e6e6e9"></div></details>
 <section class="control-panel fit-panel" id="photoFit" aria-label="사진 피팅"><h2>사진 피팅</h2><p>캐릭터 모델이 준비되면 사용할 수 있습니다.</p></section>
 </section>
 <aside class="sidebar">
@@ -52,7 +53,7 @@ try {
  progress.textContent='3D 모델 압축 해제 중';
  const model=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
  window.__PILOT_ASSETS={'pilot.glb':URL.createObjectURL(model)};
- await import('./app.js?v=5');
+ await import('./app.js?v=6');
 } catch (error) { console.error(error);progress.textContent='캐릭터를 불러올 수 없습니다. Safari 또는 Chrome 최신 버전에서 새로고침해 주세요.'; }
 </script>
 </body></html>
