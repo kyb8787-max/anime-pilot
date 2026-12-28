@@ -13,16 +13,19 @@ const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(
 const q=(s:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(s));
 const viewport=$('viewport'), stage=$('stage'), status=$('engineStatus'), loading=$('loading');
 const requestedQuality=new URLSearchParams(location.search).get('quality')||'auto';
-const lite=(globalThis as any).__PILOT_QUALITY ? (globalThis as any).__PILOT_QUALITY==='lite' : requestedQuality==='lite'||(requestedQuality!=='high'&&(matchMedia('(pointer:coarse)').matches||innerWidth<900));
+const quality=(globalThis as any).__PILOT_QUALITY||(['ultra','lite','high'].includes(requestedQuality)?requestedQuality:(matchMedia('(pointer:coarse)').matches||innerWidth<900?'ultra':'high'));
+(globalThis as any).__PILOT_QUALITY=quality;
+const ultra=quality==='ultra',lite=quality!=='high';
+const qualityLabel=ultra?'초경량':lite?'균형':'고화질';
 const qualitySelect=$<HTMLSelectElement>('qualitySelect');
-if(qualitySelect){qualitySelect.value=['auto','lite','high'].includes(requestedQuality)?requestedQuality:'auto';qualitySelect.onchange=()=>{const url=new URL(location.href);if(qualitySelect.value==='auto')url.searchParams.delete('quality');else url.searchParams.set('quality',qualitySelect.value);location.href=url.href}}
-let visible=true,gpuScale=Math.min(devicePixelRatio,lite?1.15:1.75),frameAverage=16.7,sampleCount=0,lastAdjust=0;
+if(qualitySelect){qualitySelect.value=['auto','ultra','lite','high'].includes(requestedQuality)?requestedQuality:'auto';qualitySelect.onchange=()=>{const url=new URL(location.href);if(qualitySelect.value==='auto')url.searchParams.delete('quality');else url.searchParams.set('quality',qualitySelect.value);location.href=url.href}}
+let visible=true,gpuScale=Math.min(devicePixelRatio,ultra?1:lite?1.15:1.75),frameAverage=ultra?33.3:16.7,sampleCount=0,lastAdjust=0;
 new IntersectionObserver(e=>{visible=e[0].isIntersecting},{rootMargin:'60px'}).observe(viewport);
 
 const clipLabels:Record<string,string>={Idle_Loop:'대기',Stroll_Loop:'산책',Walk_Loop:'걷기',Trot_Loop:'속보',Jog_Loop:'조깅',Run_Loop:'달리기',Sprint_Loop:'전력 질주',Idle_Look:'뒤돌아보기',Idle_Glove:'장갑 점검',Jump_Start:'점프',Jump_Land:'착지',Helm_Loop:'조종'};
 const paces=['Idle_Loop',...GAITS.map(g=>g.name)];
 let software:SoftwareRenderer|undefined, shaderFailed=false;
-let elasticity:BodyElasticity|undefined;const elasticSettings:ElasticSettings={chest:1,hips:1,firmness:.6};
+let elasticity:BodyElasticity|undefined;const elasticSettings:ElasticSettings={chest:1,hips:1,firmness:.6,damping:.37,cloth:1};
 let renderer:T.WebGLRenderer, model:T.Object3D|undefined, mixer:T.AnimationMixer|undefined, painted:ReturnType<typeof paintPilot>|undefined, knees:Knees|undefined,springs:Springs|undefined;
 let clips:T.AnimationClip[]=[], action:T.AnimationAction|undefined, current='Idle_Loop', basePace='Idle_Loop', targetSpeed=0, actualSpeed=0, speedFactor=1, gust=0, orbit=false, loaded=false, queuedFace='neutral', speechOn=false, jumping=0, gestureTimer=0;
 let yaw=0.12,elevation=0.04,dist=4.25, focus=.88,targetDist=dist,targetFocus=focus, view='full';
@@ -37,16 +40,16 @@ const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getCon
 function bone(name:string){return model!.getObjectByName(name)!}
 function chains(name:string){const names:string[]=[];model!.traverse(o=>{if(o instanceof T.Bone&&o.name.startsWith(name)&&o.name.endsWith('_0'))names.push(o.name.slice(0,-2))});return names}
 function limb(a:string,b:string,r:number,tip:number):Limb{return {a:bone(a),b:bone(b),r,tip}}
-function resize(){if(!renderer&&!software)return;const w=viewport.clientWidth,h=viewport.clientHeight;if(w&&h){if(renderer)renderer.setSize(w,h,false);else software?.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}}
-function setReady(){loaded=true;loading.hidden=true;status.textContent=software?'3D 호환 모드':lite?'3D 경량 모드':'3D 고화질';document.body.classList.add('ready')}
+function resize(){if(!renderer&&!software)return;const w=viewport.clientWidth,h=viewport.clientHeight;if(w&&h){if(renderer){const ratio=ultra?Math.min(gpuScale,Math.sqrt(220000/(w*h))):gpuScale;if(Math.abs(renderer.getPixelRatio()-ratio)>.01)renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);}else software?.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}}
+function setReady(){loaded=true;loading.hidden=true;status.textContent='3D '+qualityLabel+(software?' · 호환':'');document.body.classList.add('ready')}
 function fail(err:any){console.error(err);$('loadProgress').textContent='3D 모델을 불러오지 못했습니다. 새로고침하거나 WebGL 지원 브라우저를 사용해 주세요.';loading.querySelector('.loader')?.remove();status.textContent='모델 연결 실패'}
-function activateSoftware(){if(software)return;renderer?.domElement.remove();try{renderer?.dispose()}catch{};renderer=undefined as any;software=new SoftwareRenderer(viewport,lite);resize();if(model)software.setModel(model);if(loaded)status.textContent="3D 호환 모드";}
+function activateSoftware(){if(software)return;renderer?.domElement.remove();try{renderer?.dispose()}catch{};renderer=undefined as any;software=new SoftwareRenderer(viewport,lite,ultra);resize();if(model)software.setModel(model);if(loaded)status.textContent="3D "+qualityLabel+" · 호환";}
 function setup(){
  try{
  try{renderer=new T.WebGLRenderer({alpha:true,antialias:!lite,powerPreference:'high-performance'});renderer.setPixelRatio(gpuScale);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;renderer.setClearColor(0x000000,0);viewport.appendChild(renderer.domElement);renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','드래그하여 캐릭터 회전');renderer.debug.onShaderError=(gl,program,vs,fs)=>{console.error('Shader fallback',gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs));shaderFailed=true};renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();activateSoftware()});}
  catch(e){console.warn('WebGL unavailable: using CPU renderer');activateSoftware();}
  new ResizeObserver(resize).observe(viewport);resize();
- new GLTFLoader().load((globalThis as any).__PILOT_ASSETS?.['pilot.glb']||(lite?'./pilot-lite.glb':'./pilot.glb'),g=>{
+ new GLTFLoader().load((globalThis as any).__PILOT_ASSETS?.['pilot.glb']||(ultra?'./pilot-ultra.glb':lite?'./pilot-lite.glb':'./pilot.glb'),g=>{
  try{
  model=g.scene;clips=g.animations;scene.add(model);model.updateMatrixWorld(true);
  // The original source's faces, paint, cloth and hair controllers operate on the baked mesh.
@@ -68,8 +71,8 @@ function face(name:string){if(name!=='blink')queuedFace=name;const f=painted?.fa
 function setView(name:string){view=name;const preset:Record<string,[number,number]>={full:[4.25,.88],bust:[1.98,1.35],face:[.89,1.57]};[targetDist,targetFocus]=preset[name];q('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name))}
 function reset(){yaw=.12;elevation=.04;orbit=false;$('orbitToggle').classList.remove('selected');setView('full')}
 let last=0,clock=0;const vel=new T.Vector3(),feet=new T.Vector3();
-function frame(now:number){if(!loaded)return;requestAnimationFrame(frame);const ms=last?now-last:16.7;if(lite&&renderer&&ms<14)return;last=now;if(!visible||document.hidden)return;const dt=Math.min(.16,ms/1000);clock+=dt;
- if(renderer&&lite){frameAverage=frameAverage*.96+Math.min(ms,100)*.04;sampleCount++;if(sampleCount>40&&now-lastAdjust>2200&&frameAverage>33&&gpuScale>.65){gpuScale=Math.max(.65,gpuScale-.15);renderer.setPixelRatio(gpuScale);resize();lastAdjust=now;frameAverage=25}}
+function frame(now:number){if(!loaded)return;requestAnimationFrame(frame);const ms=last?now-last:16.7;const minFrame=renderer?(ultra?29:lite?14:0):(ultra?29:lite?45:65);if(last&&ms<minFrame)return;last=now;if(!visible||document.hidden)return;const dt=Math.min(.16,ms/1000);clock+=dt;
+ if(renderer&&lite){frameAverage=frameAverage*.96+Math.min(ms,100)*.04;sampleCount++;if(sampleCount>40&&now-lastAdjust>2200&&frameAverage>(ultra?43:33)&&gpuScale>(ultra?.55:.65)){gpuScale=Math.max(ultra?.55:.65,gpuScale-.12);resize();lastAdjust=now;frameAverage=ultra?33:25}}
 
  if(orbit)yaw+=dt*.35;dist=T.MathUtils.lerp(dist,targetDist,1-Math.exp(-8*dt));focus=T.MathUtils.lerp(focus,targetFocus,1-Math.exp(-8*dt)); const aspectAdjust=Math.max(1,.72/camera.aspect),d=dist*aspectAdjust;
  camera.position.set(Math.sin(yaw)*Math.cos(elevation)*d,focus+Math.sin(elevation)*d,Math.cos(yaw)*Math.cos(elevation)*d);camera.lookAt(0,focus,0);camera.updateMatrixWorld(true);
@@ -86,7 +89,7 @@ function release(e:PointerEvent){if(!wasMulti&&pointers.size===1&&Math.hypot(e.c
 q('.motion').forEach(b=>b.onclick=()=>move(b.dataset.clip!));q('[data-gesture]').forEach(b=>b.onclick=()=>gesture(b.dataset.gesture!));q('[data-face]').forEach(b=>b.onclick=()=>face(b.dataset.face!));q('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view!));$('resetView').onclick=reset;
 $('orbitToggle').onclick=()=>{orbit=!orbit;$('orbitToggle').classList.toggle('selected',orbit)};
 $<HTMLInputElement>('wind').oninput=e=>{const n=Number((e.target as HTMLInputElement).value);gust=n*.008;$('windValue').textContent=n+'%'};
-for(const [key,id] of [['chest','chestBounce'],['hips','hipBounce'],['firmness','elasticFirmness']] as const){const input=$<HTMLInputElement>(id);if(input){input.oninput=()=>{const v=Number(input.value);elasticSettings[key]=v/100;$(id+'Value').textContent=v+'%';elasticity?.setSettings({[key]:v/100})}}}
+for(const [key,id] of [['chest','chestBounce'],['hips','hipBounce'],['firmness','elasticFirmness'],['damping','elasticDamping'],['cloth','clothFollow']] as const){const input=$<HTMLInputElement>(id);if(input){input.oninput=()=>{const v=Number(input.value);elasticSettings[key]=v/100;$(id+'Value').textContent=v+'%';elasticity?.setSettings({[key]:v/100})}}}
 $<HTMLInputElement>('rate').oninput=e=>{speedFactor=Number((e.target as HTMLInputElement).value)/100;$('rateValue').textContent=speedFactor.toFixed(2).replace(/0$/,'')+'×'};
 document.addEventListener('keydown',e=>{if((e.target as HTMLElement)?.tagName?.match(/INPUT|TEXTAREA|BUTTON/))return;let i=paces.indexOf(basePace);if(e.key==='ArrowRight'){move(paces[(i+1)%paces.length]);e.preventDefault()}if(e.key==='ArrowLeft'){move(paces[(i+paces.length-1)%paces.length]);e.preventDefault()}if(e.code==='Space'&&loaded){gesture('Jump_Start');e.preventDefault()}});
 q('[data-scene]').forEach(b=>b.onclick=()=>{const n=b.dataset.scene!;stage.dataset.scene=n;q('[data-scene]').forEach(x=>x.classList.toggle('active',x===b));const sets:Record<string,[number,number,number,number]>={night:[0x7799cd,0xb0c9fa,0x263b58,0x80baff],day:[0xffffff,0xffffff,0x788a9c,0xdbe8f7],sunset:[0xffd1c5,0xb7a2cf,0x563c57,0xffb4b4]};const [air,dusk,baseColor,ringColor]=sets[n];light.uAir.value.set(air).lerp(new T.Color(0xffffff),.62);light.uDusk.value.set(dusk).lerp(new T.Color(0xffffff),.4);base.material.color.set(baseColor);ring.material.color.set(ringColor)});
