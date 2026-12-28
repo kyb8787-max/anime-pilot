@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111520"><title>PILOT — 캐릭터 인터랙션 랩</title><meta name="description" content="코드로 만들어진 3D 파일럿과 교감하고 움직임을 탐험하세요."><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="topbar"><div class="brand"><span class="brandmark"><i></i><i></i><i></i></span><div>PILOT<span class="brand-sub"> INTERACTION LAB</span></div></div><div class="top-right"><span class="connection"><i></i><span id="engineStatus">캐릭터 준비 중</span></span><button class="icon-button" id="soundToggle" aria-pressed="false" aria-label="음성 읽기 전환" title="음성 읽기 전환"><span id="soundIcon">♩</span><span class="btn-text">음성 OFF</span></button></div></header>
+<main class="workspace">
+<section class="studio" aria-label="캐릭터 스튜디오">
+<div class="stage" id="stage" data-scene="day">
+  <div class="stage-glow"></div><div class="stage-grid"></div>
+  <div id="viewport"></div>
+  <div class="stage-header"><div><h1>파일럿<span>.</span></h1></div><button id="resetView" class="view-reset" title="시점 초기화">⟲ <span>초기화</span></button></div>
+  <div class="stage-footer"><div class="view-controls" role="group" aria-label="카메라 시점"><button class="selected" data-view="full">전신</button><button data-view="bust">상반신</button><button data-view="face">얼굴</button><button id="orbitToggle">자동 회전</button></div><div class="drag-tip">드래그하여 회전 · 휠 / 핀치로 확대</div></div>
+  <div class="stage-indicator"><span class="tiny-dot"></span><span id="motionState">대기</span></div>
+  <div id="loading" class="loading"><div class="loader"></div><strong>파일럿을 깨우는 중</strong><p id="loadProgress">3D 모델 불러오는 중...</p></div>
+  <div id="speechBubble" class="speech-bubble" hidden></div>
+</div>
+<div class="control-panel">
+ <div class="section-heading"><div><h2>움직임</h2></div><div class="speed-value"><span id="velocity">0.0</span><small> m/s</small></div></div>
+ <div class="motion-grid" id="motionButtons">
+ <button class="motion active" data-clip="Idle_Loop" data-speed="0"><span class="motion-icon">0</span><span>대기</span></button>
+ <button class="motion" data-clip="Stroll_Loop" data-speed=".75"><span class="motion-icon">0.75</span><span>산책</span></button>
+ <button class="motion" data-clip="Walk_Loop" data-speed="1.45"><span class="motion-icon">1.45</span><span>걷기</span></button>
+ <button class="motion" data-clip="Trot_Loop" data-speed="3"><span class="motion-icon">3.0</span><span>속보</span></button>
+ <button class="motion" data-clip="Jog_Loop" data-speed="4.4"><span class="motion-icon">4.4</span><span>조깅</span></button>
+ <button class="motion" data-clip="Run_Loop" data-speed="5.7"><span class="motion-icon">5.7</span><span>달리기</span></button>
+ <button class="motion" data-clip="Sprint_Loop" data-speed="7"><span class="motion-icon">7.0</span><span>전력 질주</span></button>
+ </div>
+ <div class="controls-divider"></div>
+ <div class="secondary-controls"><div><h3>동작</h3><div class="chips"><button data-gesture="Idle_Look">뒤돌아보기</button><button data-gesture="Idle_Glove">장갑 점검</button><button data-gesture="Jump_Start">점프</button><button data-gesture="Helm_Loop">조종</button></div></div><div><h3>표정</h3><div class="chips"><button data-face="neutral" class="active">평온</button><button data-face="smile">미소</button><button data-face="blink">눈 깜빡</button><button data-face="sleep">눈 감기</button></div></div></div>
+ <div class="tuning"><label for="wind">바람 <span id="windValue">0%</span></label><input id="wind" type="range" min="0" max="100" value="0"><label for="rate">속도 <span id="rateValue">1.0×</span></label><input id="rate" type="range" min="25" max="150" value="100"></div>
+</div>
+<section class="control-panel fit-panel" id="photoFit" aria-label="사진 피팅"><h2>사진 피팅</h2><p>캐릭터 모델이 준비되면 사용할 수 있습니다.</p></section>
+</section>
+<aside class="sidebar">
+ <div class="profile"><div class="avatar"><span>AP</span></div><div><div class="profile-name">PILOT</div><div class="profile-status"><i></i>캐릭터 대화</div></div><button class="icon-button subtle" id="clearChat" title="대화 초기화" aria-label="대화 초기화">↻</button></div>
+ <div class="chat-title"><h2>파일럿과 대화</h2><span>로컬 반응 모드</span></div>
+ <div id="chat" class="chat" role="log" aria-live="polite"></div>
+ <div class="chat-bottom"><div class="prompt-list"><button data-prompt="안녕!">안녕!</button><button data-prompt="웃어줘">웃어줘</button><button data-prompt="걸어봐">걸어봐</button><button data-prompt="뒤돌아봐">뒤돌아봐</button></div>
+ <form id="chatForm" class="chat-form"><input id="chatInput" type="text" autocomplete="off" maxlength="240" placeholder="파일럿에게 말을 걸어보세요" aria-label="메시지 입력"><button type="submit" title="보내기" aria-label="보내기">➤</button></form><div class="chat-note">동작·표정 명령을 인식합니다. 생성형 AI와 연결되어 있지 않습니다.</div></div>
+ <div class="scene-panel"><h3>스튜디오 조명</h3><div class="scene-options"><button class="scene-option" data-scene="night"><i style="--swatch:#253959"></i><span>블루</span></button><button class="scene-option active" data-scene="day"><i style="--swatch:#a6afb9"></i><span>스튜디오</span></button><button class="scene-option" data-scene="sunset"><i style="--swatch:#b95e67"></i><span>선셋</span></button></div></div>
+ <div class="source"><a href="https://github.com/kyb8787-max/anime-pilot" target="_blank" rel="noopener">Anime Pilot 원본 프로젝트</a><span>MIT License · Three.js 웹 이식</span></div>
+</aside></main>
+<script type="module">
+const progress=document.getElementById('loadProgress');
+const names=Array.from({length:13},(_,i)=>'pilot-data-'+String(i).padStart(2,'0'));
+try {
+ let count=0;
+ const parts=await Promise.all(names.map(async n=>{const r=await fetch(n);if(!r.ok)throw Error('model download failed');const bytes=await r.arrayBuffer();progress.textContent='3D 모델 다운로드 '+Math.round(++count/names.length*100)+'%';return bytes}));
+ progress.textContent='3D 모델 압축 해제 중';
+ const stream=new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'));
+ const model=await new Response(stream).blob();
+ window.__PILOT_ASSETS={'pilot.glb':URL.createObjectURL(model)};
+ await import('./app.js');
+} catch (error) { console.error(error);progress.textContent='캐릭터를 불러올 수 없습니다. Safari 또는 Chrome 최신 버전에서 새로고침해 주세요.'; }
+</script>
+</body></html>

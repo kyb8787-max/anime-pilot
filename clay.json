@@ -1,5 +1,0 @@
-{
-  "title": "Anime Pilot",
-  "entry": "main.ts",
-  "bake": ["models/pilot.ts"]
-}
