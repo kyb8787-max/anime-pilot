@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type {Point} from './recognize';
-import {bustDefaults,bustLabels,bustRanges,bustPresets,makeBustDisplacement,type BustKey} from './bust-shape';
+import {bustDefaults,bustLabels,bustRanges,bustPresets,makeBustDisplacement,buildBustReference,bustSection,type BustKey} from './bust-shape';
 type Mode='face'|'body'|'all';
 const groups=[
  {name:'얼굴 윤곽',mode:'face',keys:{faceWidth:'얼굴 폭',faceLength:'얼굴 길이',forehead:'이마 폭',cheek:'광대 폭',jaw:'턱 폭',chin:'턱 길이'}},
@@ -32,8 +32,9 @@ function prepare(mesh:T.SkinnedMesh):SavedMesh{
  for(let v=0;v<a.position.count;v++){let winner=-1,w=0,total=0;for(let j=0;j<4;j++){const b=joint[v*4+j],q=weights[v*4+j];if(axes.has(b)){total+=q;if(q>w){w=q;winner=b}}}if(winner<0)continue;const s=axes.get(winner)!,i=v*3;const x=p[i]-s.a.x,y=p[i+1]-s.a.y,z=p[i+2]-s.a.z,d=x*s.d.x+y*s.d.y+z*s.d.z;limb[v]=s.id+1;strength[v]=Math.min(1,total);radial[i]=x-d*s.d.x;radial[i+1]=y-d*s.d.y;radial[i+2]=z-d*s.d.z}
  return {mesh,p,n,u,name:mesh.name,limb,strength,radial};
 }
-export function installFit(root:T.Object3D,onShape?:()=>void){
+export function installFit(root:T.Object3D,onShape?:()=>void,topIndices?:Uint32Array,onInspect?:(enabled:boolean)=>void,onView?:(side:boolean)=>void){
  const host=document.getElementById('photoFit');if(!host)return;
+ const top=root.getObjectByName('Torso') as T.SkinnedMesh;const bustReference=topIndices?buildBustReference(top.geometry,topIndices):undefined;
  const saved:SavedMesh[]=[];root.traverse(o=>{if(o instanceof T.SkinnedMesh&&!o.name.includes('outline'))saved.push(prepare(o))});
  let mode:Mode='face',data:Params={...defaults},img:HTMLImageElement|undefined,marks:Record<string,Point>={},chosen='',objectURL='',bounds={x:0,y:0,w:1,h:1},faceMarks:Point[]|undefined,poseMarks:Point[]|undefined,manual=false,generation=0,shapePending=false;
  host.innerHTML=`<div class="section-heading"><div><h2>사진 피팅</h2><p>얼굴과 체형을 독립적으로 조정합니다.</p></div><button type="button" id="fitReset" class="fit-small">초기화</button></div>
@@ -48,7 +49,7 @@ export function installFit(root:T.Object3D,onShape?:()=>void){
  const canvas=$<HTMLCanvasElement>('fitPhotoCanvas'),ctx=canvas.getContext('2d')!,file=$<HTMLInputElement>('fitPhoto'),wrap=$('fitImageWrap'),step=$('fitStep'),apply=$<HTMLButtonElement>('fitApply'),status=$('fitStatus'),sliders=$('fitSliders'),auto=$<HTMLButtonElement>('fitAuto');
  const keys=()=>mode==='face'?facePoints:mode==='body'?bodyPoints:[...facePoints,...bodyPoints.filter(k=>!facePoints.includes(k))];
  function shape(){
-  shapePending=false;root.scale.y=data.height;const H=data.height,bustWarp=makeBustDisplacement(data);
+  shapePending=false;root.scale.y=data.height;const H=data.height,bustWarp=makeBustDisplacement(data,bustPresetId,bustReference);
   for(const {mesh,p,n,u,name,limb,strength,radial} of saved){const pos=mesh.geometry.attributes.position,normal=mesh.geometry.attributes.normal,uv=mesh.geometry.attributes.uv,pa=pos.array as Float32Array,na=normal.array as Float32Array,ua=uv.array as Float32Array;
    const headMesh=name==='Face'||name==='Hair',bustMesh=name==='Torso'||name.startsWith('Shirt ')||name.startsWith('Coat');
    for(let i=0,v=0;i<p.length;i+=3,v++){const x=p[i],y=p[i+1],z=p[i+2];let sx=1,sy=1,sz=1,ny=y,dx=0,dy=0,dz=0;
@@ -79,14 +80,23 @@ export function installFit(root:T.Object3D,onShape?:()=>void){
   }root.updateMatrixWorld(true);onShape?.()
  }
  function queueShape(){if(!shapePending){shapePending=true;requestAnimationFrame(shape)}}
- let bustPresetId='original';
+ let bustPresetId='original',inspecting=false;
  const bustHost=$('bustControls');
+ function drawSections(){
+  const draw=(id:string,axis:'horizontal'|'vertical')=>{const points=bustSection(bustPresetId,data,axis),base=bustSection('original',bustDefaults,axis),line=(p:number[][])=>p.map(([t,z])=>[8+(t+1)*61,67-z*570].join(',')).join(' ');
+   $(id).innerHTML='<svg viewBox="0 0 138 77" role="img" aria-label="'+(axis==='vertical'?'측면 세로 단면':'가로 단면')+'"><path d="M8 67H130" stroke="#66768c" stroke-width="1" fill="none"/><polyline points="'+line(base)+'" fill="none" stroke="#8492a5" stroke-dasharray="3 3" stroke-width="1.4"/><polyline points="'+line(points)+'" fill="none" stroke="#8fcfff" stroke-width="2.2"/></svg>';
+  };draw('bustVertical','vertical');draw('bustHorizontal','horizontal');
+ }
  function showBust(){
-  bustHost.innerHTML='<label class="bust-preset"><span>형태 프리셋</span><select id="bustPreset" aria-label="가슴 형태 프리셋">'+bustPresets.map(p=>'<option value="'+p.id+'">'+p.label+'</option>').join('')+'<option value="custom">직접 조절</option></select></label><div class="fit-sliders bust-sliders" id="bustSliders"></div><button type="button" id="bustReset" class="fit-small">가슴 형태만 초기화</button><p class="fit-info">볼륨 분포: 낮을수록 하부, 높을수록 상부. 좌우 차이: 100%가 대칭 기준.</p>';
+  const preset=bustPresets.find(p=>p.id===bustPresetId)||bustPresets[0];
+  bustHost.innerHTML='<label class="bust-preset"><span>형태 유형</span><select id="bustPreset" aria-label="가슴 형태 프리셋">'+bustPresets.map(p=>'<option value="'+p.id+'">'+p.label+'</option>').join('')+'</select></label><p class="fit-info">'+preset.description+'</p><div class="bust-preview"><div><span>세로 단면</span><div id="bustVertical"></div></div><div><span>가로 단면</span><div id="bustHorizontal"></div></div></div><p class="fit-info">실선: 선택형 · 점선: 원본 기준 곡선 (개념도)</p><div class="bust-review"><button type="button" id="bustInspect" aria-pressed="'+inspecting+'">'+(inspecting?'검토 모드 끄기':'피팅복으로 검토')+'</button><button type="button" id="bustFront">정면</button><button type="button" id="bustSide">측면</button></div><div class="fit-sliders bust-sliders" id="bustSliders"></div><button type="button" id="bustReset" class="fit-small">가슴 형태만 초기화</button><p class="fit-info">유형별 독립 곡선 · 슬라이더는 선택 유형 안에서 조정합니다. <a href="https://society.kisti.re.kr/sv/SV_svpsbs03V.do?cn1=JAKO201630765903147&amp;method=download" target="_blank" rel="noopener">연구 참고</a></p>';
   const select=$<HTMLSelectElement>('bustPreset');select.value=bustPresetId;
   select.onchange=()=>{const p=bustPresets.find(p=>p.id===select.value);if(!p)return;bustPresetId=p.id;Object.assign(data,p.params);queueShape();showBust()};
-  for(const [key,name] of Object.entries(bustLabels) as [BustKey,string][]){const label=document.createElement('label'),caption=document.createElement('span'),num=document.createElement('b'),input=document.createElement('input'),[min,max]=bustRanges[key];caption.textContent=name;num.textContent=Math.round(data[key]*100)+'%';input.type='range';input.min=String(min);input.max=String(max);input.step='1';input.value=String(Math.round(data[key]*100));input.setAttribute('aria-label',name);input.oninput=()=>{data[key]=Number(input.value)/100;num.textContent=input.value+'%';bustPresetId='custom';select.value='custom';queueShape()};label.append(caption,input,num);$('bustSliders').append(label)}
+  $('bustInspect').onclick=()=>{inspecting=!inspecting;onInspect?.(inspecting);showBust()};
+  $('bustFront').onclick=()=>onView?.(false);$('bustSide').onclick=()=>onView?.(true);
+  for(const [key,name] of Object.entries(bustLabels) as [BustKey,string][]){const label=document.createElement('label'),caption=document.createElement('span'),num=document.createElement('b'),input=document.createElement('input'),[min,max]=bustRanges[key];caption.textContent=name;num.textContent=Math.round(data[key]*100)+'%';input.type='range';input.min=String(min);input.max=String(max);input.step='1';input.value=String(Math.round(data[key]*100));input.setAttribute('aria-label',name);input.oninput=()=>{data[key]=Number(input.value)/100;num.textContent=input.value+'%';queueShape();drawSections()};label.append(caption,input,num);$('bustSliders').append(label)}
   $('bustReset').onclick=()=>{Object.assign(data,bustDefaults);bustPresetId='original';queueShape();showBust()};
+  drawSections();
  }
  function showSliders(){const open=new Set([...sliders.querySelectorAll('details[open]')].map(x=>x.getAttribute('data-group')));sliders.replaceChildren();const visible=groups.filter(g=>mode==='all'||mode===g.mode);for(const [i,g] of visible.entries()){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.className='fit-group';details.dataset.group=g.name;details.open=open.has(g.name)||(!open.size&&i===0);summary.textContent=g.name;content.className='fit-group-content';for(const [key,name] of Object.entries(g.keys) as [Key,string][]){const label=document.createElement('label'),caption=document.createElement('span'),num=document.createElement('b'),input=document.createElement('input'),[min,max]=ranges(key);caption.textContent=name;num.textContent=Math.round(data[key]*100)+'%';input.type='range';input.min=String(min);input.max=String(max);input.step='1';input.value=String(Math.round(data[key]*100));input.setAttribute('aria-label',name);input.oninput=()=>{data[key]=Number(input.value)/100;num.textContent=input.value+'%';queueShape();status.textContent='3D 캐릭터에 적용 중 · 원본 움직임 유지'};label.append(caption,input,num);content.append(label)}details.append(summary,content);sliders.append(details)}}
  const line=(a:Point,b:Point)=>Math.hypot((a.x-b.x)*bounds.w,(a.y-b.y)*bounds.h);
