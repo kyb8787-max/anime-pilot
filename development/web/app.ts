@@ -1,6 +1,6 @@
 import {installFit} from './fit';
 import {TouchReaction,PoseEditor} from './interaction';
-import {installOutfits} from './outfit';
+import {installOutfits,loadWardrobe} from './outfit';
 import {BodyElasticity, type ElasticSettings} from './body-elasticity';
 import * as T from 'three';
 import {SoftwareRenderer} from './software';
@@ -21,7 +21,7 @@ const ultra=quality==='ultra',lite=quality!=='high';
 const qualityLabel=ultra?'초경량':lite?'균형':'고화질';
 const qualitySelect=$<HTMLSelectElement>('qualitySelect');
 if(qualitySelect){qualitySelect.value=['auto','ultra','lite','high'].includes(requestedQuality)?requestedQuality:'auto';qualitySelect.onchange=()=>{const url=new URL(location.href);if(qualitySelect.value==='auto')url.searchParams.delete('quality');else url.searchParams.set('quality',qualitySelect.value);location.href=url.href}}
-let visible=true,gpuScale=Math.min(devicePixelRatio,ultra?1:lite?1.15:1.75),frameAverage=ultra?33.3:16.7,sampleCount=0,lastAdjust=0;
+let visible=true,gpuScale=Math.min(devicePixelRatio,ultra?1.65:lite?1.8:2),frameAverage=ultra?33.3:16.7,sampleCount=0,lastAdjust=0;
 new IntersectionObserver(e=>{visible=e[0].isIntersecting},{rootMargin:'60px'}).observe(viewport);
 
 const clipLabels:Record<string,string>={Idle_Loop:'대기',Stroll_Loop:'산책',Walk_Loop:'걷기',Trot_Loop:'속보',Jog_Loop:'조깅',Run_Loop:'달리기',Sprint_Loop:'전력 질주',Idle_Look:'뒤돌아보기',Idle_Glove:'장갑 점검',Jump_Start:'점프',Jump_Land:'착지',Helm_Loop:'조종'};
@@ -30,7 +30,8 @@ let software:SoftwareRenderer|undefined, shaderFailed=false;
 let elasticity:BodyElasticity|undefined,touchReaction:TouchReaction|undefined,poseEditor:PoseEditor|undefined;let contactWind=0;const elasticSettings:ElasticSettings={chest:1,hips:1,firmness:.6,damping:.37,cloth:1};
 let renderer:T.WebGLRenderer, model:T.Object3D|undefined, mixer:T.AnimationMixer|undefined, painted:ReturnType<typeof paintPilot>|undefined, knees:Knees|undefined,springs:Springs|undefined;
 let clips:T.AnimationClip[]=[], action:T.AnimationAction|undefined, current='Idle_Loop', basePace='Idle_Loop', targetSpeed=0, actualSpeed=0, speedFactor=1, gust=0, orbit=false, loaded=false, queuedFace='neutral', speechOn=false, jumping=0, gestureTimer=0;
-let yaw=0.12,elevation=0.04,dist=4.25, focus=.88,targetDist=dist,targetFocus=focus, view='full';
+let yaw=0.12,elevation=0.04,dist=4.25,targetDist=dist,view='full',centerMode=false;
+const center=new T.Vector3(0,.88,0),targetCenter=center.clone(),camRight=new T.Vector3(),camUp=new T.Vector3();
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(28,1,.05,40);
 camera.position.set(0,1,4.25);
 const ambient=new T.HemisphereLight(0xffffff,0x6b7a9c,2);scene.add(ambient);
@@ -42,20 +43,21 @@ const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getCon
 function bone(name:string){return model!.getObjectByName(name)!}
 function chains(name:string){const names:string[]=[];model!.traverse(o=>{if(o instanceof T.Bone&&o.name.startsWith(name)&&o.name.endsWith('_0'))names.push(o.name.slice(0,-2))});return names}
 function limb(a:string,b:string,r:number,tip:number):Limb{return {a:bone(a),b:bone(b),r,tip}}
-function resize(){if(!renderer&&!software)return;const w=viewport.clientWidth,h=viewport.clientHeight;if(w&&h){if(renderer){const ratio=ultra?Math.min(gpuScale,Math.sqrt(220000/(w*h))):gpuScale;if(Math.abs(renderer.getPixelRatio()-ratio)>.01)renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);}else software?.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}}
+function resize(){if(!renderer&&!software)return;const w=viewport.clientWidth,h=viewport.clientHeight;if(w&&h){if(renderer){const ratio=ultra?Math.min(gpuScale,Math.sqrt(520000/(w*h))):gpuScale;if(Math.abs(renderer.getPixelRatio()-ratio)>.01)renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);}else software?.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}}
 function setReady(){loaded=true;loading.hidden=true;status.textContent='3D '+qualityLabel+(software?' · 호환':'');document.body.classList.add('ready')}
 function fail(err:any){console.error(err);$('loadProgress').textContent='3D 모델을 불러오지 못했습니다. 새로고침하거나 WebGL 지원 브라우저를 사용해 주세요.';loading.querySelector('.loader')?.remove();status.textContent='모델 연결 실패'}
 function activateSoftware(){if(software)return;renderer?.domElement.remove();try{renderer?.dispose()}catch{};renderer=undefined as any;software=new SoftwareRenderer(viewport,lite,ultra);resize();if(model)software.setModel(model);if(loaded)status.textContent="3D "+qualityLabel+" · 호환";}
 function setup(){
+ const wardrobeData=loadWardrobe();
  try{
- try{renderer=new T.WebGLRenderer({alpha:true,antialias:!lite,powerPreference:'high-performance'});renderer.setPixelRatio(gpuScale);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;renderer.setClearColor(0x000000,0);viewport.appendChild(renderer.domElement);renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','드래그하여 캐릭터 회전');renderer.debug.onShaderError=(gl,program,vs,fs)=>{console.error('Shader fallback',gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs));shaderFailed=true};renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();activateSoftware()});}
+ try{renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(gpuScale);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;renderer.setClearColor(0x000000,0);viewport.appendChild(renderer.domElement);renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','드래그하여 캐릭터 회전');renderer.debug.onShaderError=(gl,program,vs,fs)=>{console.error('Shader fallback',gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs));shaderFailed=true};renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();activateSoftware()});}
  catch(e){console.warn('WebGL unavailable: using CPU renderer');activateSoftware();}
  new ResizeObserver(resize).observe(viewport);resize();
- new GLTFLoader().load((globalThis as any).__PILOT_ASSETS?.['pilot.glb']||(ultra?'./pilot-ultra.glb':lite?'./pilot-lite.glb':'./pilot.glb'),g=>{
+ new GLTFLoader().load((globalThis as any).__PILOT_ASSETS?.['pilot.glb']||(ultra?'./pilot-ultra.glb':lite?'./pilot-lite.glb':'./pilot.glb'),async g=>{
  try{
  model=g.scene;clips=g.animations;scene.add(model);model.updateMatrixWorld(true);
  // The original source's faces, paint, cloth and hair controllers operate on the baked mesh.
- painted=paintPilot(model);elasticity=new BodyElasticity(model);elasticity.setSettings(elasticSettings);software?.setModel(model);installFit(model,()=>elasticity?.refreshBase());touchReaction=new TouchReaction(model);poseEditor=new PoseEditor(model,viewport);installOutfits(model);knees=new Knees(model);const locks=['hair7','hair8'];
+ painted=paintPilot(model);installOutfits(model,await wardrobeData);elasticity=new BodyElasticity(model);elasticity.setSettings(elasticSettings);software?.setModel(model);installFit(model,()=>elasticity?.refreshBase());touchReaction=new TouchReaction(model);poseEditor=new PoseEditor(model,viewport);knees=new Knees(model);const locks=['hair7','hair8'];
  springs=new Springs(model,[
  {chains:chains('coat'),stiff:15,loose:9,damping:.50,air:1.15,inertia:.29,weight:5,limit:.19,clear:.026,open:true,inside:[limb('thigh_l','calf_l',.080,.062),limb('thigh_r','calf_r',.080,.062),limb('calf_l','foot_l',.066,.059),limb('calf_r','foot_r',.066,.059)]},
  {chains:chains('hair').filter(n=>!locks.includes(n)),stiff:17,loose:9,damping:.60,air:1.35,inertia:.32,weight:18,limit:.26,guide:{depth:[-.142,-.196,-.176,-.148]}},
@@ -70,30 +72,48 @@ function play(name:string,speed=0,once=false){current=name;targetSpeed=speed;if(
 function move(name:string){if(poseEditor?.active)togglePose(false);basePace=name;gestureTimer=0;jumping=0;if(model)model.position.y=0;const speed=GAITS.find(g=>g.name===name)?.speed||0;play(name,speed);q('.motion').forEach(b=>b.classList.toggle('active',b.dataset.clip===name));q('[data-gesture]').forEach(b=>b.classList.remove('active'))}
 function gesture(name:string){if(!loaded)return;if(poseEditor?.active)togglePose(false);gestureTimer=0;jumping=0;if(model)model.position.y=0;q('[data-gesture]').forEach(b=>b.classList.toggle('active',b.dataset.gesture===name));if(name==='Jump_Start'){jumping=.001;play(name,0,true);return}if(name==='Helm_Loop'){play(name,0);gestureTimer=5.8;return}play(name,0,true);gestureTimer=(clips.find(c=>c.name===name)?.duration||3)+.22}
 function face(name:string){if(name!=='blink')queuedFace=name;const f=painted?.face;if(f){if(name==='blink'){f.asleep=false;f.blink()}else{f.asleep=name==='sleep';f.mood=name==='smile'?1:0;if(name!=='sleep')f.blinkNow()}}if(name!=='blink')q('[data-face]').forEach(b=>b.classList.toggle('active',b.dataset.face===name))}
-function setView(name:string){view=name;const preset:Record<string,[number,number]>={full:[4.25,.88],bust:[1.98,1.35],face:[.89,1.57]};[targetDist,targetFocus]=preset[name];q('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name))}
-function reset(){yaw=.12;elevation=.04;orbit=false;$('orbitToggle').classList.remove('selected');setView('full')}
+function setView(name:string){view=name;const preset:Record<string,[number,number]>={full:[4.25,.88],bust:[1.98,1.35],face:[.89,1.57]};targetDist=preset[name][0];targetCenter.set(0,preset[name][1],0);q('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===name))}
+function reset(){centerMode=false;$('centerDot').hidden=true;$('centerToggle').classList.remove('selected');$('centerToggle').setAttribute('aria-pressed','false');updateHint();yaw=.12;elevation=.04;orbit=false;$('orbitToggle').classList.remove('selected');setView('full')}
 let last=0,clock=0;const vel=new T.Vector3(),feet=new T.Vector3();
 function frame(now:number){if(!loaded)return;requestAnimationFrame(frame);const ms=last?now-last:16.7;const minFrame=renderer?(ultra?29:lite?14:0):(ultra?29:lite?45:65);if(last&&ms<minFrame)return;last=now;if(!visible||document.hidden)return;const dt=Math.min(.16,ms/1000);clock+=dt;
- if(renderer&&lite){frameAverage=frameAverage*.96+Math.min(ms,100)*.04;sampleCount++;if(sampleCount>40&&now-lastAdjust>2200&&frameAverage>(ultra?43:33)&&gpuScale>(ultra?.55:.65)){gpuScale=Math.max(ultra?.55:.65,gpuScale-.12);resize();lastAdjust=now;frameAverage=ultra?33:25}}
+ if(renderer&&lite){frameAverage=frameAverage*.96+Math.min(ms,100)*.04;sampleCount++;if(sampleCount>40&&now-lastAdjust>2200&&frameAverage>(ultra?43:33)&&gpuScale>1){gpuScale=Math.max(1,gpuScale-.12);resize();lastAdjust=now;frameAverage=ultra?33:25}}
 
- if(orbit)yaw+=dt*.35;dist=T.MathUtils.lerp(dist,targetDist,1-Math.exp(-8*dt));focus=T.MathUtils.lerp(focus,targetFocus,1-Math.exp(-8*dt)); const aspectAdjust=Math.max(1,.72/camera.aspect),d=dist*aspectAdjust;
- camera.position.set(Math.sin(yaw)*Math.cos(elevation)*d,focus+Math.sin(elevation)*d,Math.cos(yaw)*Math.cos(elevation)*d);camera.lookAt(0,focus,0);camera.updateMatrixWorld(true);
+ if(orbit)yaw+=dt*.35;dist=T.MathUtils.lerp(dist,targetDist,1-Math.exp(-8*dt));center.lerp(targetCenter,1-Math.exp(-10*dt)); const aspectAdjust=Math.max(1,.72/camera.aspect),d=dist*aspectAdjust;
+ camera.position.set(Math.sin(yaw)*Math.cos(elevation)*d,Math.sin(elevation)*d,Math.cos(yaw)*Math.cos(elevation)*d).add(center);camera.lookAt(center);camera.updateMatrixWorld(true);
  touchReaction?.restore();if(mixer&&!poseEditor?.active){mixer.update(dt*speedFactor);if(gestureTimer>0){gestureTimer-=dt*speedFactor;if(gestureTimer<=0)move(basePace)}
  if(jumping>0){jumping+=dt*speedFactor;const t=jumping;if(model)model.position.y=t<.75?.31*Math.sin(Math.PI*t/.75):0;if(t>=.75&&current!=='Jump_Land')play('Jump_Land',0,true);if(t>1.9){jumping=0;move(basePace)}}}
  if(!poseEditor?.active)touchReaction?.update(dt);model?.updateMatrixWorld(true);knees?.update();actualSpeed+= ((poseEditor?.active?0:targetSpeed*speedFactor)-actualSpeed)*(1-Math.exp(-5*dt));vel.set(0,0,actualSpeed);
  if(model&&springs)springs.update(bone('pelvis').getWorldPosition(feet),vel,gust+contactWind,clock,dt);contactWind*=Math.exp(-8*dt);model?.updateMatrixWorld(true);elasticity?.update(dt);painted?.face.update(camera,dt);updateToon(camera);poseEditor?.update(camera);
  if(renderer){try{renderer.render(scene,camera)}catch(e){console.warn(e);shaderFailed=true}if(shaderFailed)activateSoftware()}if(!renderer&&painted)software?.render(camera,painted.face,stage.dataset.scene||"day",now);
 }
-const pointers=new Map<number,{x:number,y:number}>();let down={x:0,y:0},pinch=0,wasMulti=false,dragged=false,poseDrag=false;
-const poseBtn=$('poseToggle'),poseReset=$('poseReset'),hint=$('dragTip');
-function togglePose(active:boolean){if(!poseEditor)return;touchReaction?.restore();poseEditor.setActive(active);poseBtn.classList.toggle('selected',active);poseBtn.setAttribute('aria-pressed',String(active));poseReset.hidden=!active;hint.textContent=active?'손목·발목의 점을 끌어 자세 변경 · 빈 곳 드래그 = 회전':'캐릭터 터치 · 드래그 회전 · 핀치 확대';if(active){orbit=false;$('orbitToggle').classList.remove('selected')}}
+const pointers=new Map<number,{x:number,y:number}>();let down={x:0,y:0},pinch=0,mid={x:0,y:0},wasMulti=false,dragged=false,poseDrag=false;
+const poseBtn=$('poseToggle'),poseReset=$('poseReset'),hint=$('dragTip'),centerBtn=$('centerToggle'),centerDot=$('centerDot');
+function updateHint(){hint.textContent=poseEditor?.active?'손·발의 점 또는 팔다리를 끌어 자세 변경':centerMode?'드래그로 중심 이동 · 캐릭터를 탭해 중심 선택':'터치 반응 · 드래그 회전 · 두 손가락 이동/확대'}
+function togglePose(active:boolean){if(!poseEditor)return;touchReaction?.restore();poseEditor.setActive(active);poseBtn.classList.toggle('selected',active);poseBtn.setAttribute('aria-pressed',String(active));poseReset.hidden=!active;viewport.classList.toggle('posing',active);if(active){centerMode=false;centerBtn.classList.remove('selected');centerBtn.setAttribute('aria-pressed','false');orbit=false;$('orbitToggle').classList.remove('selected');setView('full')}centerDot.hidden=!centerMode;updateHint();poseEditor.update(camera)}
 poseBtn.onclick=()=>togglePose(!poseEditor?.active);poseReset.onclick=()=>poseEditor?.reset();
+centerBtn.onclick=()=>{if(poseEditor?.active)togglePose(false);centerMode=!centerMode;centerBtn.classList.toggle('selected',centerMode);centerBtn.setAttribute('aria-pressed',String(centerMode));centerDot.hidden=!centerMode;updateHint()};
+$('centerReset').onclick=()=>{setView('full');updateHint()};
 function ndc(x:number,y:number){const r=viewport.getBoundingClientRect();return new T.Vector2((x-r.left)/r.width*2-1,1-(y-r.top)/r.height*2)}
-function tap(x:number,y:number){if(!touchReaction||poseEditor?.active)return;const hit=touchReaction.hit(ndc(x,y),camera);if(!hit)return;touchReaction.trigger(hit);elasticity?.touch(hit.point,hit.direction);contactWind=Math.min(.45,contactWind+.22);face('smile');painted?.face.blink();const dot=document.createElement('span');dot.className='contact-dot';const r=viewport.getBoundingClientRect();dot.style.left=(x-r.left)+'px';dot.style.top=(y-r.top)+'px';viewport.appendChild(dot);setTimeout(()=>dot.remove(),440)}
-
-viewport.addEventListener('pointerdown',e=>{viewport.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===1){down={x:e.clientX,y:e.clientY};wasMulti=false;dragged=false;poseDrag=poseEditor?.begin(ndc(e.clientX,e.clientY),camera)||false}else {wasMulti=true;poseEditor?.end();poseDrag=false;const a=[...pointers.values()];pinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}orbit=false;$('orbitToggle').classList.remove('selected')});
-viewport.addEventListener('pointermove',e=>{const p=pointers.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;if(pointers.size===1){if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>7)dragged=true;if(poseDrag){poseEditor?.move(ndc(e.clientX,e.clientY),camera);return}if(!dragged)return;yaw-=dx*.008;elevation=T.MathUtils.clamp(elevation+dy*.005,-.35,.7)}else if(pointers.size===2){const a=[...pointers.values()],n=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(n&&pinch)targetDist=T.MathUtils.clamp(targetDist*pinch/n,.68,8);pinch=n}});
-function release(e:PointerEvent){if(poseDrag){poseEditor?.end();poseDrag=false}else if(!wasMulti&&!dragged&&pointers.size===1&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<9&&loaded)tap(e.clientX,e.clientY);pointers.delete(e.pointerId);pinch=0}viewport.addEventListener('pointerup',release);viewport.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);poseEditor?.end();poseDrag=false});viewport.addEventListener('wheel',e=>{e.preventDefault();targetDist=T.MathUtils.clamp(targetDist*Math.exp(e.deltaY*.001),.68,8)},{passive:false});
+function pan(dx:number,dy:number){const scale=2*camera.position.distanceTo(center)*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewport.clientHeight);
+ camRight.setFromMatrixColumn(camera.matrixWorld,0);camUp.setFromMatrixColumn(camera.matrixWorld,1);targetCenter.addScaledVector(camRight,-dx*scale).addScaledVector(camUp,dy*scale);targetCenter.x=T.MathUtils.clamp(targetCenter.x,-1.5,1.5);targetCenter.y=T.MathUtils.clamp(targetCenter.y,-.35,2.1);targetCenter.z=T.MathUtils.clamp(targetCenter.z,-1.3,1.3)}
+function tap(x:number,y:number){if(!touchReaction||poseEditor?.active)return;const hit=touchReaction.hit(ndc(x,y),camera);if(!hit)return;if(centerMode){targetCenter.copy(hit.point);return}touchReaction.trigger(hit);elasticity?.touch(hit.point,hit.direction);contactWind=Math.min(.45,contactWind+.22);face('smile');painted?.face.blink();const dot=document.createElement('span');dot.className='contact-dot';const r=viewport.getBoundingClientRect();dot.style.left=(x-r.left)+'px';dot.style.top=(y-r.top)+'px';viewport.appendChild(dot);setTimeout(()=>dot.remove(),440)}
+function inputStart(id:number,x:number,y:number){pointers.set(id,{x,y});if(pointers.size===1){down={x,y};wasMulti=false;dragged=false;poseDrag=poseEditor?.begin(ndc(x,y),camera)||false}else if(pointers.size===2){wasMulti=true;poseEditor?.end();poseDrag=false;const a=[...pointers.values()];pinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);mid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2}}orbit=false;$('orbitToggle').classList.remove('selected')}
+function inputMove(id:number,x:number,y:number){const p=pointers.get(id);if(!p)return;const dx=x-p.x,dy=y-p.y;p.x=x;p.y=y;
+ if(pointers.size===1){if(wasMulti)return;if(Math.hypot(x-down.x,y-down.y)>4)dragged=true;if(poseDrag){poseEditor?.move(ndc(x,y),camera);return}if(!dragged)return;if(centerMode)pan(dx,dy);else{yaw-=dx*.008;elevation=T.MathUtils.clamp(elevation+dy*.005,-1.1,1.1)}}
+ else if(pointers.size===2){const a=[...pointers.values()],n=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),m={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};if(n&&pinch)targetDist=T.MathUtils.clamp(targetDist*pinch/n,.48,9);pan(m.x-mid.x,m.y-mid.y);mid=m;pinch=n}
+}
+function inputEnd(id:number,x:number,y:number,cancel=false){if(poseDrag){if(!cancel)poseEditor?.move(ndc(x,y),camera);poseEditor?.end();poseDrag=false}else if(!cancel&&!wasMulti&&!dragged&&pointers.size===1&&Math.hypot(x-down.x,y-down.y)<10&&loaded)tap(x,y);pointers.delete(id);pinch=0}
+// Explicit touch events avoid mobile Safari's pointer-capture and scrolling
+// inconsistencies. Mouse and pen retain Pointer Events without duplication.
+viewport.addEventListener('touchstart',e=>{e.preventDefault();for(const t of Array.from(e.changedTouches))inputStart(t.identifier,t.clientX,t.clientY)},{passive:false});
+viewport.addEventListener('touchmove',e=>{e.preventDefault();for(const t of Array.from(e.changedTouches))inputMove(t.identifier,t.clientX,t.clientY)},{passive:false});
+viewport.addEventListener('touchend',e=>{e.preventDefault();for(const t of Array.from(e.changedTouches))inputEnd(t.identifier,t.clientX,t.clientY)},{passive:false});
+viewport.addEventListener('touchcancel',e=>{for(const t of Array.from(e.changedTouches))inputEnd(t.identifier,t.clientX,t.clientY,true)},{passive:false});
+viewport.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;e.preventDefault();try{viewport.setPointerCapture(e.pointerId)}catch{}inputStart(e.pointerId,e.clientX,e.clientY)});
+viewport.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')inputMove(e.pointerId,e.clientX,e.clientY)});
+viewport.addEventListener('pointerup',e=>{if(e.pointerType!=='touch')inputEnd(e.pointerId,e.clientX,e.clientY)});
+viewport.addEventListener('pointercancel',e=>{if(e.pointerType!=='touch')inputEnd(e.pointerId,e.clientX,e.clientY,true)});
+viewport.addEventListener('wheel',e=>{e.preventDefault();if(e.shiftKey||centerMode)pan(e.deltaX,e.deltaY);else targetDist=T.MathUtils.clamp(targetDist*Math.exp(e.deltaY*.001),.48,9)},{passive:false});
 q('.motion').forEach(b=>b.onclick=()=>move(b.dataset.clip!));q('[data-gesture]').forEach(b=>b.onclick=()=>gesture(b.dataset.gesture!));q('[data-face]').forEach(b=>b.onclick=()=>face(b.dataset.face!));q('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view!));$('resetView').onclick=reset;
 $('orbitToggle').onclick=()=>{orbit=!orbit;$('orbitToggle').classList.toggle('selected',orbit)};
 $<HTMLInputElement>('wind').oninput=e=>{const n=Number((e.target as HTMLInputElement).value);gust=n*.008;$('windValue').textContent=n+'%'};

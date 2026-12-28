@@ -5,9 +5,10 @@ import {TouchReaction,PoseEditor} from './interaction';
 import {BodyElasticity} from './body-elasticity';
 import {installOutfits} from './outfit';
 const controls:Record<string,any>={};
-(globalThis as any).document={createElement:()=>({className:'',hidden:true,style:{},setAttribute(){},classList:{toggle(){}}}),getElementById:(id:string)=>controls[id]??(controls[id]={value:'',checked:true})};
+(globalThis as any).document={createElement:()=>({className:'',hidden:true,style:{},setAttribute(){},classList:{toggle(){}}}),getElementById:(id:string)=>controls[id]??(controls[id]={value:id==='outerStyle'?'long':id==='topStyle'?'base':id==='bottomStyle'?'utility':'original',checked:true,options:[]})};
 for(const path of ['dist/pilot-ultra.glb','dist/pilot-lite.glb','dist/pilot.glb']){
  const bytes=fs.readFileSync(path),g=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+ for(const key of Object.keys(controls))delete controls[key];
  const root=g.scene;root.updateMatrixWorld(true);const touch=new TouchReaction(root),elastic=new BodyElasticity(root);
  const camera=new T.PerspectiveCamera(28,390/560,.05,40);camera.position.set(0,.95,4.25);camera.lookAt(0,.88,0);camera.updateMatrixWorld();
  const head=new T.Vector3(0,1.56,.02).project(camera),hit=touch.hit(new T.Vector2(head.x,head.y),camera);
@@ -26,9 +27,20 @@ for(const path of ['dist/pilot-ultra.glb','dist/pilot-lite.glb','dist/pilot.glb'
   if(e.getWorldPosition(new T.Vector3()).distanceTo(pos)>.0002)throw Error('IK reset failed');
  }
  editor.setActive(false);
- installOutfits(root);const coat=root.getObjectByName('Coat') as T.SkinnedMesh,attr=coat.geometry.getAttribute('color'),base=new Float32Array(attr.array as Float32Array);controls.outfitPreset.value='olive';controls.outfitPreset.onchange();
+ const wardrobe=installOutfits(root,JSON.parse(fs.readFileSync('dist/wardrobe.json','utf8')));const coat=root.getObjectByName('Coat') as T.SkinnedMesh,torso=root.getObjectByName('Torso') as T.SkinnedMesh,legs=root.getObjectByName('Legs') as T.SkinnedMesh;
+ const attr=coat.geometry.getAttribute('color'),base=new Float32Array(attr.array as Float32Array);controls.outfitPreset.value='olive';controls.outfitPreset.onchange();
  if(base.every((v,i)=>v===attr.array[i]))throw Error('Color unchanged');
  for(let i=0;i<base.length;i+=4)if(base[i+3]!==attr.array[i+3])throw Error('Material alpha changed');
- controls.outfitPreset.value='original';controls.outfitPreset.onchange();if(!base.every((v,i)=>v===attr.array[i]))throw Error('Color reset failed');controls.coatToggle.checked=false;controls.coatToggle.onchange();if(coat.visible)throw Error('Coat toggle failed');
- console.log(path,'touch, spring, pose, outfit PASS');
+ controls.outfitPreset.value='original';controls.outfitPreset.onchange();if(!base.every((v,i)=>v===attr.array[i]))throw Error('Color reset failed');
+ for(const [id,mesh,part] of [['harnessToggle',torso,'harness'],['beltToggle',legs,'belt'],['holsterToggle',legs,'holster'],['padsToggle',legs,'pads']] as const){const n=mesh.geometry.index!.count;controls[id].checked=false;controls[id].onchange();const expected=n-(wardrobe.groups as any)[mesh.name][part].length;if(mesh.geometry.index!.count!==expected)throw Error('Incorrect removal: '+id);controls[id].checked=true;controls[id].onchange();if(mesh.geometry.index!.count!==n)throw Error('Restore failed')}
+ controls.glovesToggle.checked=false;controls.glovesToggle.onchange();const glove=wardrobe.groups.Torso.gloves[0];if(torso.geometry.attributes.color.getW(glove)>=.25)throw Error('Bare hand failed');controls.glovesToggle.checked=true;controls.glovesToggle.onchange();
+ controls.outerStyle.value='jacket';controls.outerStyle.onchange();if(coat.visible||!wardrobe.jacket.visible)throw Error('Jacket not selected');
+ const full=wardrobe.jacket.geometry.index!.count;controls.outerStyle.value='vest';controls.outerStyle.onchange();if(wardrobe.jacket.geometry.index!.count>=full)throw Error('Vest sleeves not removed');
+ controls.coatToggle.checked=false;controls.coatToggle.onchange();if(coat.visible||wardrobe.jacket.visible)throw Error('Coat toggle failed');
+ controls.topStyle.value='Tee';controls.topStyle.onchange();if(!wardrobe.shirts.Tee.visible||wardrobe.shirts.LongSleeve.visible)throw Error('Tee invalid');
+ controls.topStyle.value='LongSleeve';controls.topStyle.onchange();if(!wardrobe.shirts.LongSleeve.visible||wardrobe.shirts.Tee.visible)throw Error('Long sleeve invalid');
+ controls.bottomStyle.value='skirt';controls.bottomStyle.onchange();if(!wardrobe.shirts.Skirt.visible)throw Error('Skirt invalid');
+ const newElasticity=new BodyElasticity(root);for(let i=0;i<20;i++){root.updateMatrixWorld(true);newElasticity.update(1/30)}
+ for(const m of [wardrobe.jacket,...Object.values(wardrobe.shirts)]){const a=m.geometry.attributes;if(!Array.from(a.position.array).every(Number.isFinite))throw Error('Invalid garment vertices');for(let i=0;i<a.skinWeight.count;i++){let total=a.skinWeight.getX(i)+a.skinWeight.getY(i)+a.skinWeight.getZ(i)+a.skinWeight.getW(i);if(Math.abs(total-1)>.01)throw Error('Invalid weights '+m.name)}}
+ console.log(path,'touch, spring, pose, all wardrobe parts PASS');
 }

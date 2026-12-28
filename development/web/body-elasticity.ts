@@ -49,12 +49,12 @@ export class BodyElasticity {
    this.anchors.push({bone,local,previous:new T.Vector3(),velocity:new T.Vector3(),acceleration:new T.Vector3(),position:new T.Vector3(),speed:new T.Vector3(),point:new T.Vector3(),prior:new T.Vector3(),ready:false,hip});
   }
   root.traverse(o=>{
-   if(!(o instanceof T.SkinnedMesh)||!['Torso','Legs','Coat'].includes(o.name))return;
+   if(!(o instanceof T.SkinnedMesh)||!['Torso','Legs','Coat'].includes(o.name)&&!o.name.startsWith('Coat ')&&!o.name.startsWith('Shirt '))return;
    const attribute=o.geometry.getAttribute('position') as T.BufferAttribute,arr=attribute.array as Float32Array,indices:number[]=[],weights:number[]=[],areas:number[]=[],base:number[]=[];
-   for(let i=0;i<arr.length;i+=3){const region=anchorWeight(o.name,arr[i],arr[i+1],arr[i+2]);if(region){indices.push(i);weights.push(region.w);areas.push(region.id);base.push(arr[i],arr[i+1],arr[i+2])}}
+   for(let i=0;i<arr.length;i+=3){const region=anchorWeight(o.name.startsWith('Coat')?'Coat':o.name.startsWith('Shirt')?'Torso':o.name,arr[i],arr[i+1],arr[i+2]);if(region){indices.push(i);weights.push(region.w);areas.push(region.id);base.push(arr[i],arr[i+1],arr[i+2])}}
    if(!indices.length)return;
    attribute.setUsage(T.DynamicDrawUsage);
-   this.patches.push({cloth:o.name==='Coat',attribute,index:Uint32Array.from(indices),weight:Float32Array.from(weights),area:Uint8Array.from(areas),base:Float32Array.from(base),first:indices[0],last:indices[indices.length-1]+3,fullUpdate:false});
+   this.patches.push({cloth:o.name.startsWith('Coat')||o.name.startsWith('Shirt'),attribute,index:Uint32Array.from(indices),weight:Float32Array.from(weights),area:Uint8Array.from(areas),base:Float32Array.from(base),first:indices[0],last:indices[indices.length-1]+3,fullUpdate:false});
   });
  }
  /** A brief, local load from a pointer contact. The same damped oscillator

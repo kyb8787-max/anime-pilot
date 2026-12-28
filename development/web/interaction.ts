@@ -42,9 +42,12 @@ export class PoseEditor {
  reset(){for(const [bone,q] of this.original)bone.quaternion.copy(q);this.root.updateMatrixWorld(true);this.drag=undefined}
  update(camera:T.PerspectiveCamera){if(!this.active)return;const w=this.host.clientWidth,h=this.host.clientHeight;for(const c of this.chains){const v=c.end.getWorldPosition(V()).project(camera);c.handle.hidden=v.z<-1||v.z>1||Math.abs(v.x)>1.1||Math.abs(v.y)>1.1;c.handle.style.left=(v.x*.5+.5)*w+'px';c.handle.style.top=(.5-v.y*.5)*h+'px';c.handle.classList.toggle('held',this.drag?.chain===c)}}
  begin(ndc:T.Vector2,camera:T.PerspectiveCamera){
-  if(!this.active)return false;let best:Chain|undefined,d=32;
+  if(!this.active)return false;let best:Chain|undefined,d=Math.max(44,Math.min(58,this.host.clientWidth*.14));
   const w=this.host.clientWidth,h=this.host.clientHeight;
   for(const c of this.chains){const p=c.end.getWorldPosition(V()).project(camera),dist=Math.hypot((p.x-ndc.x)*w*.5,(p.y-ndc.y)*h*.5);if(dist<d){best=c;d=dist}}
+  if(!best){const point=new T.Vector2(ndc.x*w*.5,ndc.y*h*.5);d=30;
+   for(const c of this.chains){const nodes=[c.a,c.b,c.end].map(n=>n.getWorldPosition(V()).project(camera)).map(p=>new T.Vector2(p.x*w*.5,p.y*h*.5));
+    for(let i=0;i<2;i++){const a=nodes[i],v=nodes[i+1].clone().sub(a),t=T.MathUtils.clamp(point.clone().sub(a).dot(v)/Math.max(.0001,v.lengthSq()),.18,1),distance=point.distanceTo(a.clone().addScaledVector(v,t));if(distance<d){d=distance;best=c}}}}
   if(!best)return false;const a=best.a.getWorldPosition(V()),b=best.b.getWorldPosition(V()),e=best.end.getWorldPosition(V()),plane=new T.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(V()),e);
   this.ray.setFromCamera(ndc,camera);const hit=this.ray.ray.intersectPlane(plane,V());if(!hit)return false;
   const line=e.clone().sub(a).normalize(),pole=b.clone().sub(a).addScaledVector(line,-b.clone().sub(a).dot(line));
