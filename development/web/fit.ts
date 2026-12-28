@@ -31,7 +31,7 @@ function prepare(mesh:T.SkinnedMesh):SavedMesh{
  for(let v=0;v<a.position.count;v++){let winner=-1,w=0,total=0;for(let j=0;j<4;j++){const b=joint[v*4+j],q=weights[v*4+j];if(axes.has(b)){total+=q;if(q>w){w=q;winner=b}}}if(winner<0)continue;const s=axes.get(winner)!,i=v*3;const x=p[i]-s.a.x,y=p[i+1]-s.a.y,z=p[i+2]-s.a.z,d=x*s.d.x+y*s.d.y+z*s.d.z;limb[v]=s.id+1;strength[v]=Math.min(1,total);radial[i]=x-d*s.d.x;radial[i+1]=y-d*s.d.y;radial[i+2]=z-d*s.d.z}
  return {mesh,p,n,u,name:mesh.name,limb,strength,radial};
 }
-export function installFit(root:T.Object3D){
+export function installFit(root:T.Object3D,onShape?:()=>void){
  const host=document.getElementById('photoFit');if(!host)return;
  const saved:SavedMesh[]=[];root.traverse(o=>{if(o instanceof T.SkinnedMesh&&!o.name.includes('outline'))saved.push(prepare(o))});
  let mode:Mode='face',data:Params={...defaults},img:HTMLImageElement|undefined,marks:Record<string,Point>={},chosen='',objectURL='',bounds={x:0,y:0,w:1,h:1},faceMarks:Point[]|undefined,poseMarks:Point[]|undefined,manual=false,generation=0,shapePending=false;
@@ -67,7 +67,7 @@ export function installFit(root:T.Object3D){
       const my=1434+(data.mouthLift-1)*25,mouth=(1-smooth(a,13,28))*(1-smooth(Math.abs(y-my),5,15));nx=blend(nx,x/data.mouthWidth,mouth);ny=blend(ny,y-my+1434,mouth);}
       ua[i]=nx;ua[i+1]=ny;}uv.needsUpdate=true}
    pos.needsUpdate=true;normal.needsUpdate=true;
-  }root.updateMatrixWorld(true)
+  }root.updateMatrixWorld(true);onShape?.()
  }
  function queueShape(){if(!shapePending){shapePending=true;requestAnimationFrame(shape)}}
  function showSliders(){const open=new Set([...sliders.querySelectorAll('details[open]')].map(x=>x.getAttribute('data-group')));sliders.replaceChildren();const visible=groups.filter(g=>mode==='all'||mode===g.mode);for(const [i,g] of visible.entries()){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.className='fit-group';details.dataset.group=g.name;details.open=open.has(g.name)||(!open.size&&i===0);summary.textContent=g.name;content.className='fit-group-content';for(const [key,name] of Object.entries(g.keys) as [Key,string][]){const label=document.createElement('label'),caption=document.createElement('span'),num=document.createElement('b'),input=document.createElement('input'),[min,max]=ranges(key);caption.textContent=name;num.textContent=Math.round(data[key]*100)+'%';input.type='range';input.min=String(min);input.max=String(max);input.step='1';input.value=String(Math.round(data[key]*100));input.setAttribute('aria-label',name);input.oninput=()=>{data[key]=Number(input.value)/100;num.textContent=input.value+'%';queueShape();status.textContent='3D 캐릭터에 적용 중 · 원본 움직임 유지'};label.append(caption,input,num);content.append(label)}details.append(summary,content);sliders.append(details)}}

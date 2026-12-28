@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111520"><title>PILOT — 캐릭터 인터랙션 랩</title><meta name="description" content="코드로 만들어진 3D 파일럿과 교감하고 움직임을 탐험하세요."><link rel="stylesheet" href="style.css?v=3"></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111520"><title>PILOT — 캐릭터 인터랙션 랩</title><meta name="description" content="코드로 만들어진 3D 파일럿과 교감하고 움직임을 탐험하세요."><link rel="stylesheet" href="style.css?v=4"></head>
 <body>
 <header class="topbar"><div class="brand"><span class="brandmark"><i></i><i></i><i></i></span><div>PILOT<span class="brand-sub"> INTERACTION LAB</span></div></div><div class="top-right"><span class="connection"><i></i><span id="engineStatus">캐릭터 준비 중</span></span><button class="icon-button" id="soundToggle" aria-pressed="false" aria-label="음성 읽기 전환" title="음성 읽기 전환"><span id="soundIcon">♩</span><span class="btn-text">음성 OFF</span></button></div></header>
 <main class="workspace">
@@ -27,6 +27,7 @@
  <div class="controls-divider"></div>
  <div class="secondary-controls"><div><h3>동작</h3><div class="chips"><button data-gesture="Idle_Look">뒤돌아보기</button><button data-gesture="Idle_Glove">장갑 점검</button><button data-gesture="Jump_Start">점프</button><button data-gesture="Helm_Loop">조종</button></div></div><div><h3>표정</h3><div class="chips"><button data-face="neutral" class="active">평온</button><button data-face="smile">미소</button><button data-face="blink">눈 깜빡</button><button data-face="sleep">눈 감기</button></div></div></div>
  <div class="tuning"><label for="wind">바람 <span id="windValue">0%</span></label><input id="wind" type="range" min="0" max="100" value="0"><label for="rate">속도 <span id="rateValue">1.0×</span></label><input id="rate" type="range" min="25" max="150" value="100"></div>
+<details class="elastic-panel" open><summary>탄성 움직임</summary><div class="elastic-controls"><label for="chestBounce">가슴 움직임 <span id="chestBounceValue">100%</span></label><input type="range" id="chestBounce" min="0" max="160" step="5" value="100" aria-label="가슴 움직임"><label for="hipBounce">엉덩이 움직임 <span id="hipBounceValue">100%</span></label><input type="range" id="hipBounce" min="0" max="160" step="5" value="100" aria-label="엉덩이 움직임"><label for="elasticFirmness">탄력 <span id="elasticFirmnessValue">60%</span></label><input type="range" id="elasticFirmness" min="0" max="100" step="5" value="60" aria-label="탄력"></div></details>
 </div>
 <section class="control-panel fit-panel" id="photoFit" aria-label="사진 피팅"><h2>사진 피팅</h2><p>캐릭터 모델이 준비되면 사용할 수 있습니다.</p></section>
 </section>
@@ -51,7 +52,7 @@ try {
  progress.textContent='3D 모델 압축 해제 중';
  const model=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
  window.__PILOT_ASSETS={'pilot.glb':URL.createObjectURL(model)};
- await import('./app.js?v=3');
+ await import('./app.js?v=4');
 } catch (error) { console.error(error);progress.textContent='캐릭터를 불러올 수 없습니다. Safari 또는 Chrome 최신 버전에서 새로고침해 주세요.'; }
 </script>
 </body></html>

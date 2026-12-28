@@ -1,4 +1,5 @@
 import {installFit} from './fit';
+import {BodyElasticity, type ElasticSettings} from './body-elasticity';
 import * as T from 'three';
 import {SoftwareRenderer} from './software';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -21,6 +22,7 @@ new IntersectionObserver(e=>{visible=e[0].isIntersecting},{rootMargin:'60px'}).o
 const clipLabels:Record<string,string>={Idle_Loop:'대기',Stroll_Loop:'산책',Walk_Loop:'걷기',Trot_Loop:'속보',Jog_Loop:'조깅',Run_Loop:'달리기',Sprint_Loop:'전력 질주',Idle_Look:'뒤돌아보기',Idle_Glove:'장갑 점검',Jump_Start:'점프',Jump_Land:'착지',Helm_Loop:'조종'};
 const paces=['Idle_Loop',...GAITS.map(g=>g.name)];
 let software:SoftwareRenderer|undefined, shaderFailed=false;
+let elasticity:BodyElasticity|undefined;const elasticSettings:ElasticSettings={chest:1,hips:1,firmness:.6};
 let renderer:T.WebGLRenderer, model:T.Object3D|undefined, mixer:T.AnimationMixer|undefined, painted:ReturnType<typeof paintPilot>|undefined, knees:Knees|undefined,springs:Springs|undefined;
 let clips:T.AnimationClip[]=[], action:T.AnimationAction|undefined, current='Idle_Loop', basePace='Idle_Loop', targetSpeed=0, actualSpeed=0, speedFactor=1, gust=0, orbit=false, loaded=false, queuedFace='neutral', speechOn=false, jumping=0, gestureTimer=0;
 let yaw=0.12,elevation=0.04,dist=4.25, focus=.88,targetDist=dist,targetFocus=focus, view='full';
@@ -48,7 +50,7 @@ function setup(){
  try{
  model=g.scene;clips=g.animations;scene.add(model);model.updateMatrixWorld(true);
  // The original source's faces, paint, cloth and hair controllers operate on the baked mesh.
- painted=paintPilot(model);software?.setModel(model);installFit(model);knees=new Knees(model);const locks=['hair7','hair8'];
+ painted=paintPilot(model);elasticity=new BodyElasticity(model);elasticity.setSettings(elasticSettings);software?.setModel(model);installFit(model,()=>elasticity?.refreshBase());knees=new Knees(model);const locks=['hair7','hair8'];
  springs=new Springs(model,[
  {chains:chains('coat'),stiff:15,loose:9,damping:.50,air:1.15,inertia:.29,weight:5,limit:.19,clear:.026,open:true,inside:[limb('thigh_l','calf_l',.080,.062),limb('thigh_r','calf_r',.080,.062),limb('calf_l','foot_l',.066,.059),limb('calf_r','foot_r',.066,.059)]},
  {chains:chains('hair').filter(n=>!locks.includes(n)),stiff:17,loose:9,damping:.60,air:1.35,inertia:.32,weight:18,limit:.26,guide:{depth:[-.142,-.196,-.176,-.148]}},
@@ -74,7 +76,7 @@ function frame(now:number){if(!loaded)return;requestAnimationFrame(frame);const 
  if(mixer){mixer.update(dt*speedFactor);if(gestureTimer>0){gestureTimer-=dt*speedFactor;if(gestureTimer<=0)move(basePace)}
  if(jumping>0){jumping+=dt*speedFactor;const t=jumping;if(model)model.position.y=t<.75?.31*Math.sin(Math.PI*t/.75):0;if(t>=.75&&current!=='Jump_Land')play('Jump_Land',0,true);if(t>1.9){jumping=0;move(basePace)}}}
  model?.updateMatrixWorld(true);knees?.update();actualSpeed+= (targetSpeed*speedFactor-actualSpeed)*(1-Math.exp(-5*dt));vel.set(0,0,actualSpeed);
- if(model&&springs)springs.update(bone('pelvis').getWorldPosition(feet),vel,gust,clock,dt);model?.updateMatrixWorld(true);painted?.face.update(camera,dt);updateToon(camera);
+ if(model&&springs)springs.update(bone('pelvis').getWorldPosition(feet),vel,gust,clock,dt);model?.updateMatrixWorld(true);elasticity?.update(dt);painted?.face.update(camera,dt);updateToon(camera);
  if(renderer){try{renderer.render(scene,camera)}catch(e){console.warn(e);shaderFailed=true}if(shaderFailed)activateSoftware()}if(!renderer&&painted)software?.render(camera,painted.face,stage.dataset.scene||"day",now);
 }
 const pointers=new Map<number,{x:number,y:number}>();let down={x:0,y:0},pinch=0,wasMulti=false;
@@ -84,6 +86,7 @@ function release(e:PointerEvent){if(!wasMulti&&pointers.size===1&&Math.hypot(e.c
 q('.motion').forEach(b=>b.onclick=()=>move(b.dataset.clip!));q('[data-gesture]').forEach(b=>b.onclick=()=>gesture(b.dataset.gesture!));q('[data-face]').forEach(b=>b.onclick=()=>face(b.dataset.face!));q('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view!));$('resetView').onclick=reset;
 $('orbitToggle').onclick=()=>{orbit=!orbit;$('orbitToggle').classList.toggle('selected',orbit)};
 $<HTMLInputElement>('wind').oninput=e=>{const n=Number((e.target as HTMLInputElement).value);gust=n*.008;$('windValue').textContent=n+'%'};
+for(const [key,id] of [['chest','chestBounce'],['hips','hipBounce'],['firmness','elasticFirmness']] as const){const input=$<HTMLInputElement>(id);if(input){input.oninput=()=>{const v=Number(input.value);elasticSettings[key]=v/100;$(id+'Value').textContent=v+'%';elasticity?.setSettings({[key]:v/100})}}}
 $<HTMLInputElement>('rate').oninput=e=>{speedFactor=Number((e.target as HTMLInputElement).value)/100;$('rateValue').textContent=speedFactor.toFixed(2).replace(/0$/,'')+'×'};
 document.addEventListener('keydown',e=>{if((e.target as HTMLElement)?.tagName?.match(/INPUT|TEXTAREA|BUTTON/))return;let i=paces.indexOf(basePace);if(e.key==='ArrowRight'){move(paces[(i+1)%paces.length]);e.preventDefault()}if(e.key==='ArrowLeft'){move(paces[(i+paces.length-1)%paces.length]);e.preventDefault()}if(e.code==='Space'&&loaded){gesture('Jump_Start');e.preventDefault()}});
 q('[data-scene]').forEach(b=>b.onclick=()=>{const n=b.dataset.scene!;stage.dataset.scene=n;q('[data-scene]').forEach(x=>x.classList.toggle('active',x===b));const sets:Record<string,[number,number,number,number]>={night:[0x7799cd,0xb0c9fa,0x263b58,0x80baff],day:[0xffffff,0xffffff,0x788a9c,0xdbe8f7],sunset:[0xffd1c5,0xb7a2cf,0x563c57,0xffb4b4]};const [air,dusk,baseColor,ringColor]=sets[n];light.uAir.value.set(air).lerp(new T.Color(0xffffff),.62);light.uDusk.value.set(dusk).lerp(new T.Color(0xffffff),.4);base.material.color.set(baseColor);ring.material.color.set(ringColor)});
